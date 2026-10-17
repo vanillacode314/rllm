@@ -53,10 +53,14 @@ function SettingsModelComponent() {
   });
 
   async function updateTitleGenerationProvider(providerId: string) {
+    if (!titleGenerationProviderId.isSuccess) return;
+    if (titleGenerationProviderId.data === providerId) return;
     await db.userMetadata.setTitleGeneration(providerId);
   }
 
   async function updateTitleGenerationModel(modelId: string) {
+    if (!titleGenerationModelId.isSuccess) return;
+    if (titleGenerationModelId.data === modelId) return;
     await db.userMetadata.setTitleGenerationModelId(modelId);
   }
 

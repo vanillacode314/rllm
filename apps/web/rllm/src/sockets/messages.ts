@@ -1,5 +1,5 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { Batcher } from '@tanstack/solid-pacer';
+import { Queuer, Batcher } from '@tanstack/solid-pacer';
 import { ethers } from 'ethers';
 import type { MerkleTree } from 'event-logger';
 import * as EventPB from 'proto/events/v1';
@@ -25,6 +25,7 @@ export class ConnectionManager {
   private pendingDigestUpdates = 0;
   private sendEventsBatch: Batcher<EventRow>;
   private sendTimestampBatch: Batcher<string>;
+  private sendEventsQueue: Queuer<Uint8Array<ArrayBuffer>>;
   private readonly transport: TTransport;
 
   private unsubscribe: () => void;
@@ -37,12 +38,13 @@ export class ConnectionManager {
 
     this.sendTimestampBatch = new Batcher(
       (timestamps) => void this.flushSendTimestamp(timestamps),
-      { maxSize: 100, wait: 5000 }
+      { maxSize: 10, wait: 2000 }
     );
     this.sendEventsBatch = new Batcher<EventRow>((events) => void this.flushSendEvents(events), {
-      maxSize: 100,
+      maxSize: 10,
       wait: 2000
     });
+    this.sendEventsQueue = new Queuer((data) => this.write(data), { wait: 2000 });
   }
 
   addPendingDigestUpdates(n: number) {
@@ -220,7 +222,7 @@ export class ConnectionManager {
     console.debug(`[Sending Message][${this.transport.id}] ${processedEvents.length} events`, {
       events: processedEvents
     });
-    this.write(
+    this.sendEventsQueue.addItem(
       this.createEventBatch(processedEvents.map((event) => create(PeerPB.EventSchema, event)))
     );
   }

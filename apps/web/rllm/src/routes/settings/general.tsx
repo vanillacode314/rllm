@@ -31,14 +31,20 @@ function SettingsGeneralComponent() {
   const mcps = useQuery(queries.mcps.all);
 
   async function updateStartupPage(value: TStartupPage) {
+    if (!startupPage.isSuccess) return;
+    if (startupPage.data === value) return;
     await db.userMetadata.setStartupPage(value);
   }
 
   async function updateHideReasoningDuringGeneration(checked: boolean) {
+    if (!hideReasoningDuringGeneration.isSuccess) return;
+    if (hideReasoningDuringGeneration.data === checked) return;
     await db.userMetadata.setHideReasoningDuringGeneration(checked);
   }
 
   async function updateWebSearchMcp(value: string) {
+    if (!webSearchMcpId.isSuccess) return;
+    if (webSearchMcpId.data === value) return;
     await db.userMetadata.setWebSearchMcpId(value);
   }
 

@@ -51,6 +51,7 @@ func (p *EventReconciliationPlugin) Handle(ctx context.Context, message *peerspb
 		if err := p.transport.Send(ctx, digestUpdates(tree.MaxDepth(), updates)); err != nil {
 			return fmt.Errorf("failed to send digest updates: %w", err)
 		}
+		slog.InfoContext(ctx, "sent digest updates", "accountId", accountId, "updates", len(updates))
 		return nil
 
 	case *peerspb.EventReconciliationMessage_DigestUpdates:
@@ -69,10 +70,12 @@ func (p *EventReconciliationPlugin) Handle(ctx context.Context, message *peerspb
 			if err := p.transport.Send(ctx, digestQueries(tree.MaxDepth(), action.Children)); err != nil {
 				return fmt.Errorf("failed to send digest queries: %w", err)
 			}
+			slog.InfoContext(ctx, "sent digest queries", "accountId", accountId, "queries", len(action.Children))
 		case digest.KindAskTimestamp:
 			if err := p.transport.Send(ctx, sendEventsAfterTimestamp(action.Timestamp)); err != nil {
 				return fmt.Errorf("failed to send send events after timestamp: %w", err)
 			}
+			slog.InfoContext(ctx, "sent send events after timestamp", "accountId", accountId, "timestamp", action.Timestamp)
 			cursor := action.Timestamp
 			pageSize := uint(30)
 			for {
@@ -104,6 +107,7 @@ func (p *EventReconciliationPlugin) Handle(ctx context.Context, message *peerspb
 			if err := p.transport.Send(ctx, events(messages)); err != nil {
 				return fmt.Errorf("failed to send events: %w", err)
 			}
+			slog.InfoContext(ctx, "sent events", "accountId", accountId, "messages", len(messages))
 			if len(messages) <= int(pageSize) {
 				break
 			}

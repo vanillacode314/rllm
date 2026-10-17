@@ -48,7 +48,7 @@ type Connection struct {
 
 const wsPingInterval = 20 * time.Second
 const wsPingTimeout = 5 * time.Second
-const wsReadLimitBytes = 10 * 1024 * 1024
+const wsReadLimitBytes = 50 * 1024 * 1024
 
 func parseQuery(query url.Values) (string, string, error) {
 	accountId := query.Get("accountId")
@@ -108,7 +108,6 @@ func (c *Connection) SendAs(ctx context.Context, message *peerspb.PeerMessagePay
 }
 
 func (c *Connection) Send(ctx context.Context, message *peerspb.PeerMessagePayload) error {
-	slog.InfoContext(ctx, "sending message", "message", message)
 	if err := c.sendMessage(ctx, &peerspb.PeerMessage{AccountId: c.accountId, ClientId: c.remotePeerId, Message: message}); err != nil {
 		return fmt.Errorf("failed to send message: %w", err)
 	}
