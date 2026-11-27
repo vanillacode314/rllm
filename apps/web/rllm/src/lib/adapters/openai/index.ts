@@ -94,6 +94,7 @@ export class OpenAIAdapter implements TAdapter {
     if (signal) stream = stream.signal({ abort: () => {}, signal });
     if (this.baseUrl.startsWith('https://opencode.ai/zen'))
       stream = stream.headers({ 'x-opencode-session': sessionId });
+    if (this.#isOpenrouter()) stream = stream.headers({ 'x-session-id': sessionId });
     const response = await stream.post(requestBody, '/chat/completions').res();
 
     if (!response.ok) {
