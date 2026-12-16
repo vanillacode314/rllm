@@ -219,7 +219,7 @@ export class ConnectionManager {
         return { data: encryptedEvent, signature, timestamp };
       })
     );
-    console.debug(`[Sending Message][${this.transport.id}] ${processedEvents.length} events`, {
+    console.debug(`[${this.transport.id}] Sending ${processedEvents.length} events`, {
       events: processedEvents
     });
     this.sendEventsQueue.addItem(
@@ -243,6 +243,7 @@ export class ConnectionManager {
     switch (payload.case) {
       case 'digestQueries':
         {
+          console.debug(`[${this.transport.id}] Got digestQueries`, payload.value);
           const { merkleDepth, queries } = payload.value;
           const tree = await logger.getMerkleTree();
           const result = new Array<{
@@ -254,11 +255,12 @@ export class ConnectionManager {
             const [digest, timestamp] = resolveDigest(tree, merkleDepth, path);
             result.push({ digest, path, timestamp });
           }
-          console.debug(`[Sending Message][${this.transport.id}] digestUpdates`, { result });
+          console.debug(`[${this.transport.id}] Sending digestUpdates`, result);
           this.write(this.createDigestUpdate(tree.maxDepth, result));
         }
         break;
       case 'digestUpdates': {
+        console.debug(`[${this.transport.id}] Got digestUpdates`, payload.value);
         const { merkleDepth, updates } = payload.value;
         const tree = await logger.getMerkleTree();
         this.subPendingDigestUpdates(updates.length);
@@ -278,10 +280,12 @@ export class ConnectionManager {
           if (!isLeafNode) {
             const paths = Array.from({ length: tree.arity }).map((_, i) => [...update.path, i]);
             this.addPendingDigestUpdates(paths.length);
+            console.debug(`[${this.transport.id}] Sending digestQueries`, paths);
             this.write(this.createDigestQuery(tree.maxDepth, paths));
             break;
           }
 
+          console.debug(`[${this.transport.id}] Sending sendEventsAfterTimestamp`, lastTimestamp);
           this.write(this.createSendEventsWithTimestamp(lastTimestamp));
           void this.sendAfterTimestamp(lastTimestamp);
           break;
@@ -324,6 +328,7 @@ export class ConnectionManager {
             return parsedEvent;
           })
         );
+        console.debug(`[${this.transport.id}] Got events`, decryptedEvents);
         const invalidate = await logger.receive(decryptedEvents);
         await invalidate();
         break;
@@ -342,15 +347,15 @@ export class ConnectionManager {
     if (!clientId) return;
     if (!message) return;
     const { payload } = message;
-    console.debug(`[Received Message][${this.transport.id}]`, payload.case, payload.value);
     switch (payload.case) {
       case 'eventReconciliation':
         return this.handleEventReconciliation(payload.value);
       case 'handshake': {
+        console.debug(`[${this.transport.id}] Got handshake`, payload.value);
         const { capabilities } = payload.value;
 
         if (capabilities?.broadcast) {
-          console.debug(`[Sending Message][${this.transport.id}] subscribe`, { topic: 'events' });
+          console.debug(`[${this.transport.id}] subscribing to events`);
           this.write(this.createSubscribe('events'));
         }
 
