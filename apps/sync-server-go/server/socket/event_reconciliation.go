@@ -28,7 +28,8 @@ func (p *EventReconciliationPlugin) Handle(ctx context.Context, message *peerspb
 		payload, ok := message.Payload.(*peerspb.PeerMessagePayload_Handshake)
 		if ok {
 			if capabilities := payload.Handshake.GetCapabilities(); capabilities != nil && capabilities.EventReconciliation && id > remotePeerId {
-				if err := p.transport.Send(ctx, digestQueries(0, [][]uint32{{}})); err != nil {
+				tree, err := p.db.GetMerkleTreeByAccountId(ctx, accountId)
+				if err = p.transport.Send(ctx, digestQueries(tree.MaxDepth(), [][]uint32{{}})); err != nil {
 					return fmt.Errorf("failed to send digest queries: %w", err)
 				}
 			}
