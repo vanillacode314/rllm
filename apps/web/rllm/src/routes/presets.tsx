@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/solid-query';
 import { createFileRoute, redirect } from '@tanstack/solid-router';
-import { For, Show, untrack } from 'solid-js';
+import { createMemo, For, Show, untrack } from 'solid-js';
 import { Button } from 'ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from 'ui/card';
 import {
@@ -45,8 +45,7 @@ export const Route = createFileRoute('/presets')({
   }
 });
 
-export function PresetCardDropdownMenu(props: { preset: TChatPreset }) {
-  const defaultPresetId = useQuery(() => queries.userMetadata.defaultChatSettingsPresetId());
+export function PresetCardDropdownMenu(props: { preset: TChatPreset; isDefault: boolean }) {
   const confirmDialog = useConfirmDialog();
   return (
     <div class="flex-col">
@@ -61,7 +60,7 @@ export function PresetCardDropdownMenu(props: { preset: TChatPreset }) {
                 <span>Clear Default</span>
               </DropdownMenuItem>
             }
-            when={defaultPresetId.data !== props.preset.id}
+            when={props.isDefault}
           >
             <DropdownMenuItem onSelect={() => setDefaultPresetId(props.preset.id)}>
               <span>Set Default</span>
@@ -90,8 +89,7 @@ export function PresetCardDropdownMenu(props: { preset: TChatPreset }) {
   );
 }
 
-function PresetCard(props: { preset: TChatPreset }) {
-  const defaultPresetId = useQuery(() => queries.userMetadata.defaultChatSettingsPresetId());
+function PresetCard(props: { preset: TChatPreset; isDefault: boolean }) {
   const providers = useQuery(() => queries.providers.all());
 
   function getProviderNameById(id: string) {
@@ -113,11 +111,11 @@ function PresetCard(props: { preset: TChatPreset }) {
           <CardTitle class="text-lg truncate" title={props.preset.name}>
             {props.preset.name}
           </CardTitle>
-          <Show when={defaultPresetId.data === props.preset.id}>
+          <Show when={props.isDefault}>
             <span class="rounded bg-primary/10 px-2 py-0.5 text-xs text-primary">Default</span>
           </Show>
           <span class="grow" />
-          <PresetCardDropdownMenu preset={props.preset} />
+          <PresetCardDropdownMenu preset={props.preset} isDefault={props.isDefault} />
           <Button
             onClick={() => setEditPresetModalOpen(props.preset.id)}
             size="icon"
@@ -162,6 +160,14 @@ function PresetCard(props: { preset: TChatPreset }) {
 
 function PresetComponent() {
   const presets = useQuery(() => queries.chatPresets.all());
+  const defaultPresetId = useQuery(() => queries.userMetadata.defaultChatSettingsPresetId());
+  const sortedPresets = createMemo(() =>
+    presets.data?.toSorted((a, b) => {
+      if (a.id === defaultPresetId.data) return -1;
+      if (b.id === defaultPresetId.data) return 1;
+      return a.name.localeCompare(b.name);
+    })
+  );
 
   return (
     <div class="flex w-full flex-col gap-4 py-4 h-full overflow-hidden">
@@ -189,7 +195,11 @@ function PresetComponent() {
             </Button>
           </div>
           <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4 self-start overflow-y-auto h-full px-4">
-            <For each={presets.data}>{(preset) => <PresetCard preset={preset} />}</For>
+            <For each={sortedPresets()}>
+              {(preset) => (
+                <PresetCard isDefault={preset.id === defaultPresetId.data} preset={preset} />
+              )}
+            </For>
           </div>
         </Show>
       </Show>
