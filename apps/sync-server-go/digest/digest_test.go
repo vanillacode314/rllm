@@ -172,7 +172,4 @@ func TestSegmentsToInts(t *testing.T) {
 			t.Fatalf("SegmentsToInts = %v, want %v", got, want)
 		}
 	}
-	if SegmentsToInts(nil) != nil {
-		t.Fatal("expected nil for empty segments")
-	}
 }

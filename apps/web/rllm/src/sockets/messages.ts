@@ -4,6 +4,7 @@ import { ethers } from 'ethers';
 import type { MerkleTree } from 'event-logger';
 import * as EventPB from 'proto/events/v1';
 import * as PeerPB from 'proto/peers/v1';
+import { Option } from 'ts-result-option';
 import * as z from 'zod/mini';
 
 import { logger } from '~/db/client';
@@ -265,13 +266,13 @@ export class ConnectionManager {
         const tree = await logger.getMerkleTree();
         this.subPendingDigestUpdates(updates.length);
         const MAX_DEPTH = Math.max(merkleDepth, tree.maxDepth);
-        let lastTimestamp = '';
+        let lastTimestamp = Option.None<string>();
         for (const update of updates) {
           const [digest] = resolveDigest(tree, merkleDepth, update.path);
           const mismatch = digestsDiffer(digest, update.digest);
 
           if (!mismatch) {
-            lastTimestamp = update.timestamp;
+            lastTimestamp = Option.Some(update.timestamp);
             continue;
           }
 
@@ -285,9 +286,24 @@ export class ConnectionManager {
             break;
           }
 
-          console.debug(`[${this.transport.id}] Sending sendEventsAfterTimestamp`, lastTimestamp);
-          this.write(this.createSendEventsWithTimestamp(lastTimestamp));
-          void this.sendAfterTimestamp(lastTimestamp);
+          if (lastTimestamp.isNone()) {
+            const prefixLen = MAX_DEPTH - tree.maxDepth;
+            const mismatchPath = update.path;
+            if (mismatchPath.length > prefixLen) {
+              mismatchPath.splice(0, prefixLen);
+            }
+            const mismatchIndex = tree.getIndexFromPath(update.path);
+            lastTimestamp =
+              mismatchIndex <= 0
+                ? Option.Some('')
+                : Option.from(tree.getMeta(mismatchIndex - 1)).or(Option.Some(''));
+          }
+          console.debug(
+            `[${this.transport.id}] Sending sendEventsAfterTimestamp`,
+            lastTimestamp.toNull()
+          );
+          this.write(this.createSendEventsWithTimestamp(lastTimestamp.unwrap()));
+          void this.sendAfterTimestamp(lastTimestamp.unwrap());
           break;
         }
         break;
@@ -458,10 +474,7 @@ function resolveDigest(
   merkleDepth: number,
   segments: number[]
 ): [Uint8Array, string] {
-  let maxDepth = merkleDepth;
-  if (tree.maxDepth > maxDepth) {
-    maxDepth = tree.maxDepth;
-  }
+  const maxDepth = Math.max(merkleDepth, tree.maxDepth);
   const prefixLen = maxDepth - tree.maxDepth;
   if (tree.isEmpty() || isVirtualPath(segments, prefixLen)) {
     return [new Uint8Array(0), ''];

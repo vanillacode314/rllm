@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"merkle-tree"
 	"proto/peerspb"
+	"slices"
 )
 
 func Unique[T comparable](items []T) []T {
@@ -21,18 +22,6 @@ func Unique[T comparable](items []T) []T {
 		out = append(out, item)
 	}
 	return out
-}
-
-func DigestsDiffer(a, b []byte) bool {
-	if len(a) != len(b) {
-		return true
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return true
-		}
-	}
-	return false
 }
 
 // isVirtualPath reports whether a path addresses a "virtual" node: one
@@ -52,40 +41,40 @@ func isVirtualPath(segments []uint32, prefixLen int) bool {
 
 // ResolveDigest returns the local digest for a path, or the zero digest when
 // the tree is empty, the path is virtual, or the path is out of bounds.
-func ResolveDigest(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, segments []uint32) ([]byte, string) {
-	maxDepth := int(merkleDepth)
-	if t := tree.MaxDepth(); t > maxDepth {
-		maxDepth = t
-	}
+func ResolveDigest(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, segments []uint32) ([]byte, *string) {
+	maxDepth := max(int(merkleDepth), tree.MaxDepth())
 	prefixLen := maxDepth - tree.MaxDepth()
 	if tree.IsEmpty() || isVirtualPath(segments, prefixLen) {
-		return []byte{}, ""
+		return []byte{}, nil
 	}
 	path := SegmentsToInts(segments[prefixLen:])
 	digest, err := tree.GetHash(path)
 	if err != nil || digest == nil {
-		return []byte{}, ""
+		return []byte{}, nil
 	}
 	timestamp := tree.GetMetaByPath(path)
 	if timestamp == nil {
-		return digest, ""
+		return digest, nil
 	}
-	return digest, *timestamp
+	return digest, timestamp
 }
 
 // HandleDigestQuery builds the digestUpdates response payload for a digestQueries request. Queries are echoed back unchanged.
 func HandleDigestQuery(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, queries []*peerspb.DigestQuery) []*peerspb.DigestUpdate {
-	result := make([]*peerspb.DigestUpdate, 0, len(queries))
+	updates := make([]*peerspb.DigestUpdate, 0, len(queries))
 	for _, query := range queries {
 
 		digest, timestamp := ResolveDigest(tree, merkleDepth, query.Path)
-		result = append(result, &peerspb.DigestUpdate{
-			Path:      query.Path,
-			Digest:    digest,
-			Timestamp: timestamp,
-		})
+		update := &peerspb.DigestUpdate{
+			Path:   query.Path,
+			Digest: digest,
+		}
+		if timestamp != nil {
+			update.Timestamp = *timestamp
+		}
+		updates = append(updates, update)
 	}
-	return result
+	return updates
 }
 
 // ActionKind enumerates the reconciliation actions produced by HandleDigestUpdate.
@@ -108,17 +97,18 @@ type Action struct {
 // leaf mismatches ask whether the peer has the event; internal mismatches
 // descend into the node's children.
 func HandleDigestUpdate(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, updates []*peerspb.DigestUpdate) *Action {
-	maxDepth := int(merkleDepth)
-	if t := tree.MaxDepth(); t > maxDepth {
-		maxDepth = t
-	}
+	maxDepth := max(int(merkleDepth), tree.MaxDepth())
 	lastTimestamp, mismatchPath := findMismatch(tree, merkleDepth, updates)
 	if mismatchPath == nil {
 		return nil
 	}
 	isLeafNode := len(*mismatchPath) == maxDepth
 	if isLeafNode {
-		return &Action{Kind: KindAskTimestamp, Timestamp: lastTimestamp}
+		timestamp := ""
+		if lastTimestamp != nil {
+			timestamp = *lastTimestamp
+		}
+		return &Action{Kind: KindAskTimestamp, Timestamp: timestamp}
 	}
 	return &Action{Kind: KindQueryChildren, Children: makeChildPaths(*mismatchPath, tree.Arity())}
 }
@@ -134,21 +124,35 @@ func makeChildPaths(basePath []uint32, arity int) [][]uint32 {
 	return children
 }
 
-func findMismatch(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, updates []*peerspb.DigestUpdate) (string, *[]uint32) {
-	lastTimestamp := ""
+// findMismatch find the last timestamp in sync
+func findMismatch(tree *merkletree.MerkleTree[string, string], merkleDepth uint32, updates []*peerspb.DigestUpdate) (*string, *[]uint32) {
+	var lastTimestamp *string = nil
 	for _, update := range updates {
 		path := update.Path
 		theirDigest := update.Digest
 		ourDigest, _ := ResolveDigest(tree, merkleDepth, path)
-		if DigestsDiffer(theirDigest, ourDigest) {
+		if !slices.Equal(theirDigest, ourDigest) {
 			if len(path) == 0 {
 				slog.Info("digest mismatch at root")
 			} else {
 				slog.Info("digest mismatch at path", "path", path)
 			}
+			if lastTimestamp == nil {
+				prefixLen := max(int(merkleDepth), tree.MaxDepth()) - tree.MaxDepth()
+				mismatchPathSegments := update.Path
+				if len(mismatchPathSegments) >= prefixLen {
+					mismatchPathSegments = mismatchPathSegments[prefixLen:]
+				}
+				mismatchIndex := tree.GetIndexFromPath(SegmentsToInts(mismatchPathSegments))
+				if mismatchIndex <= 0 {
+					lastTimestamp = new("")
+				} else {
+					lastTimestamp = tree.GetMeta(mismatchIndex - 1)
+				}
+			}
 			return lastTimestamp, &update.Path
 		}
-		lastTimestamp = update.Timestamp
+		lastTimestamp = &update.Timestamp
 	}
 	return lastTimestamp, nil
 }
@@ -156,9 +160,6 @@ func findMismatch(tree *merkletree.MerkleTree[string, string], merkleDepth uint3
 // SegmentsToInts converts a proto path (uint32) to the int path used by the
 // merkle tree package.
 func SegmentsToInts(segments []uint32) []int {
-	if len(segments) == 0 {
-		return nil
-	}
 	out := make([]int, len(segments))
 	for i, s := range segments {
 		out[i] = int(s)
